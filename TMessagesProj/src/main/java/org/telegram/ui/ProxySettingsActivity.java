@@ -77,12 +77,14 @@ public class ProxySettingsActivity extends BaseFragment {
 
     private final static int TYPE_SOCKS5 = 0;
     private final static int TYPE_MTPROTO = 1;
+    private final static int TYPE_VLESS = 2;
 
     private final static int FIELD_IP = 0;
     private final static int FIELD_PORT = 1;
     private final static int FIELD_USER = 2;
     private final static int FIELD_PASSWORD = 3;
     private final static int FIELD_SECRET = 4;
+    private final static int FIELD_VLESS_LINK = 5;
 
     private EditTextBoldCursor[] inputFields;
     private ScrollView scrollView;
@@ -94,7 +96,7 @@ public class ProxySettingsActivity extends BaseFragment {
     private TextSettingsCell shareCell;
     private TextSettingsCell pasteCell;
     private ActionBarMenuItem doneItem;
-    private RadioCell[] typeCell = new RadioCell[2];
+    private RadioCell[] typeCell = new RadioCell[3];
     private int currentType = -1;
 
     private int pasteType = -1;
@@ -211,16 +213,24 @@ public class ProxySettingsActivity extends BaseFragment {
                     if (getParentActivity() == null) {
                         return;
                     }
-                    currentProxyInfo.address = inputFields[FIELD_IP].getText().toString();
-                    currentProxyInfo.port = Utilities.parseInt(inputFields[FIELD_PORT].getText().toString());
-                    if (currentType == 0) {
-                        currentProxyInfo.secret = "";
-                        currentProxyInfo.username = inputFields[FIELD_USER].getText().toString();
-                        currentProxyInfo.password = inputFields[FIELD_PASSWORD].getText().toString();
-                    } else {
-                        currentProxyInfo.secret = inputFields[FIELD_SECRET].getText().toString();
+                    if (currentType == TYPE_VLESS) {
+                        currentProxyInfo.address = inputFields[FIELD_VLESS_LINK].getText().toString().trim();
+                        currentProxyInfo.port = 0;
                         currentProxyInfo.username = "";
                         currentProxyInfo.password = "";
+                        currentProxyInfo.secret = "";
+                    } else {
+                        currentProxyInfo.address = inputFields[FIELD_IP].getText().toString();
+                        currentProxyInfo.port = Utilities.parseInt(inputFields[FIELD_PORT].getText().toString());
+                        if (currentType == TYPE_SOCKS5) {
+                            currentProxyInfo.secret = "";
+                            currentProxyInfo.username = inputFields[FIELD_USER].getText().toString();
+                            currentProxyInfo.password = inputFields[FIELD_PASSWORD].getText().toString();
+                        } else {
+                            currentProxyInfo.secret = inputFields[FIELD_SECRET].getText().toString();
+                            currentProxyInfo.username = "";
+                            currentProxyInfo.password = "";
+                        }
                     }
 
                     SharedPreferences preferences = MessagesController.getGlobalMainSettings();
@@ -272,14 +282,16 @@ public class ProxySettingsActivity extends BaseFragment {
 
         final View.OnClickListener typeCellClickListener = view -> setProxyType((Integer) view.getTag(), true);
 
-        for (int a = 0; a < 2; a++) {
+        for (int a = 0; a < 3; a++) {
             typeCell[a] = new RadioCell(context);
             typeCell[a].setBackground(Theme.getSelectorDrawable(true));
             typeCell[a].setTag(a);
-            if (a == 0) {
+            if (a == TYPE_SOCKS5) {
                 typeCell[a].setText(LocaleController.getString(R.string.UseProxySocks5), a == currentType, true);
+            } else if (a == TYPE_MTPROTO) {
+                typeCell[a].setText(LocaleController.getString(R.string.UseProxyTelegram), a == currentType, true);
             } else {
-                typeCell[a].setText(LocaleController.getString(R.string.UseProxyTelegram), a == currentType, false);
+                typeCell[a].setText("VLESS", a == currentType, false);
             }
             linearLayout2.addView(typeCell[a], LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 50));
             typeCell[a].setOnClickListener(typeCellClickListener);
@@ -298,8 +310,8 @@ public class ProxySettingsActivity extends BaseFragment {
         }
         linearLayout2.addView(inputFieldsContainer, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
 
-        inputFields = new EditTextBoldCursor[5];
-        for (int a = 0; a < 5; a++) {
+        inputFields = new EditTextBoldCursor[6];
+        for (int a = 0; a < 6; a++) {
             FrameLayout container = new FrameLayout(context);
             inputFieldsContainer.addView(container, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 64));
 
@@ -389,6 +401,18 @@ public class ProxySettingsActivity extends BaseFragment {
                 inputFields[a].setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
                 inputFields[a].setTypeface(Typeface.DEFAULT);
                 inputFields[a].setTransformationMethod(PasswordTransformationMethod.getInstance());
+            } else if (a == FIELD_VLESS_LINK) {
+                inputFields[a].setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS | InputType.TYPE_TEXT_VARIATION_URI);
+                inputFields[a].addTextChangedListener(new TextWatcher() {
+                    @Override
+                    public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+                    @Override
+                    public void onTextChanged(CharSequence s, int start, int before, int count) {}
+                    @Override
+                    public void afterTextChanged(Editable s) {
+                        checkShareDone(true);
+                    }
+                });
             } else {
                 inputFields[a].setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
             }
@@ -413,6 +437,10 @@ public class ProxySettingsActivity extends BaseFragment {
                 case FIELD_SECRET:
                     inputFields[a].setHintText(LocaleController.getString(R.string.UseProxySecret));
                     inputFields[a].setText(currentProxyInfo.secret);
+                    break;
+                case FIELD_VLESS_LINK:
+                    inputFields[a].setHintText("VLESS link (vless://...)");
+                    inputFields[a].setText(currentProxyInfo.isVLESS() ? currentProxyInfo.address : "");
                     break;
             }
             inputFields[a].setSelection(inputFields[a].length());
@@ -454,36 +482,47 @@ public class ProxySettingsActivity extends BaseFragment {
         pasteCell.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText4));
         pasteCell.setOnClickListener(v -> {
             if (pasteType != -1) {
-                for (int i = 0; i < pasteFields.length; i++) {
-                    if (pasteType == TYPE_SOCKS5 && i == FIELD_SECRET) {
-                        continue;
+                if (pasteType == TYPE_VLESS) {
+                    if (pasteFields[FIELD_VLESS_LINK] != null) {
+                        inputFields[FIELD_VLESS_LINK].setText(pasteFields[FIELD_VLESS_LINK]);
+                        inputFields[FIELD_VLESS_LINK].setSelection(inputFields[FIELD_VLESS_LINK].length());
                     }
-                    if (pasteType == TYPE_MTPROTO && (i == FIELD_USER || i == FIELD_PASSWORD)) {
-                        continue;
-                    }
-                    if (pasteFields[i] != null) {
-                        try {
-                            inputFields[i].setText(URLDecoder.decode(pasteFields[i], "UTF-8"));
-                        } catch (UnsupportedEncodingException e) {
-                            inputFields[i].setText(pasteFields[i]);
-                        }
-                    } else {
-                        inputFields[i].setText(null);
-                    }
-                }
-                inputFields[0].setSelection(inputFields[0].length());
-                setProxyType(pasteType, true, () -> {
-                    AndroidUtilities.hideKeyboard(inputFieldsContainer.findFocus());
+                    setProxyType(TYPE_VLESS, true, null);
+                } else {
                     for (int i = 0; i < pasteFields.length; i++) {
-                        if (pasteType == TYPE_SOCKS5 && i != FIELD_SECRET) {
+                        if (pasteType == TYPE_SOCKS5 && i == FIELD_SECRET) {
                             continue;
                         }
-                        if (pasteType == TYPE_MTPROTO && i != FIELD_USER && i != FIELD_PASSWORD) {
+                        if (pasteType == TYPE_MTPROTO && (i == FIELD_USER || i == FIELD_PASSWORD)) {
                             continue;
                         }
-                        inputFields[i].setText(null);
+                        if (i == FIELD_VLESS_LINK) {
+                            continue;
+                        }
+                        if (pasteFields[i] != null) {
+                            try {
+                                inputFields[i].setText(URLDecoder.decode(pasteFields[i], "UTF-8"));
+                            } catch (UnsupportedEncodingException e) {
+                                inputFields[i].setText(pasteFields[i]);
+                            }
+                        } else {
+                            inputFields[i].setText(null);
+                        }
                     }
-                });
+                    inputFields[0].setSelection(inputFields[0].length());
+                    setProxyType(pasteType, true, () -> {
+                        AndroidUtilities.hideKeyboard(inputFieldsContainer.findFocus());
+                        for (int i = 0; i < pasteFields.length; i++) {
+                            if (pasteType == TYPE_SOCKS5 && i != FIELD_SECRET) {
+                                continue;
+                            }
+                            if (pasteType == TYPE_MTPROTO && i != FIELD_USER && i != FIELD_PASSWORD) {
+                                continue;
+                            }
+                            inputFields[i].setText(null);
+                        }
+                    });
+                }
             }
         });
         linearLayout2.addView(pasteCell, 0, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
@@ -561,7 +600,11 @@ public class ProxySettingsActivity extends BaseFragment {
         checkShareDone(false);
 
         currentType = -1;
-        setProxyType(TextUtils.isEmpty(currentProxyInfo.secret) ? 0 : 1, false);
+        if (currentProxyInfo.isVLESS()) {
+            setProxyType(TYPE_VLESS, false);
+        } else {
+            setProxyType(TextUtils.isEmpty(currentProxyInfo.secret) ? TYPE_SOCKS5 : TYPE_MTPROTO, false);
+        }
 
         pasteType = -1;
         pasteString = null;
@@ -614,6 +657,13 @@ public class ProxySettingsActivity extends BaseFragment {
                         break;
                     }
                 }
+            }
+
+            if (params == null && clipText.contains("vless://")) {
+                final int index = clipText.indexOf("vless://");
+                pasteType = TYPE_VLESS;
+                pasteFields = new String[inputFields.length];
+                pasteFields[FIELD_VLESS_LINK] = clipText.substring(index).trim();
             }
 
             if (params != null) {
@@ -689,10 +739,17 @@ public class ProxySettingsActivity extends BaseFragment {
     }
 
     private void checkShareDone(boolean animated) {
-        if (shareCell == null || doneItem == null || inputFields[FIELD_IP] == null || inputFields[FIELD_PORT] == null) {
+        if (shareCell == null || doneItem == null) {
             return;
         }
-        setShareDoneEnabled(inputFields[FIELD_IP].length() != 0 && Utilities.parseInt(inputFields[FIELD_PORT].getText().toString()) != 0, animated);
+        boolean enabled;
+        if (currentType == TYPE_VLESS) {
+            enabled = inputFields[FIELD_VLESS_LINK] != null && inputFields[FIELD_VLESS_LINK].length() != 0;
+        } else {
+            enabled = inputFields[FIELD_IP] != null && inputFields[FIELD_IP].length() != 0
+                    && inputFields[FIELD_PORT] != null && Utilities.parseInt(inputFields[FIELD_PORT].getText().toString()) != 0;
+        }
+        setShareDoneEnabled(enabled, animated);
     }
 
     private void setProxyType(int type, boolean animated) {
@@ -740,21 +797,37 @@ public class ProxySettingsActivity extends BaseFragment {
 
                 TransitionManager.beginDelayedTransition(linearLayout2, transitionSet);
             }
-            if (currentType == 0) {
+            if (currentType == TYPE_SOCKS5) {
                 bottomCells[0].setVisibility(View.VISIBLE);
                 bottomCells[1].setVisibility(View.GONE);
+                ((View) inputFields[FIELD_IP].getParent()).setVisibility(View.VISIBLE);
+                ((View) inputFields[FIELD_PORT].getParent()).setVisibility(View.VISIBLE);
                 ((View) inputFields[FIELD_SECRET].getParent()).setVisibility(View.GONE);
                 ((View) inputFields[FIELD_PASSWORD].getParent()).setVisibility(View.VISIBLE);
                 ((View) inputFields[FIELD_USER].getParent()).setVisibility(View.VISIBLE);
-            } else if (currentType == 1) {
+                ((View) inputFields[FIELD_VLESS_LINK].getParent()).setVisibility(View.GONE);
+            } else if (currentType == TYPE_MTPROTO) {
                 bottomCells[0].setVisibility(View.GONE);
                 bottomCells[1].setVisibility(View.VISIBLE);
+                ((View) inputFields[FIELD_IP].getParent()).setVisibility(View.VISIBLE);
+                ((View) inputFields[FIELD_PORT].getParent()).setVisibility(View.VISIBLE);
                 ((View) inputFields[FIELD_SECRET].getParent()).setVisibility(View.VISIBLE);
                 ((View) inputFields[FIELD_PASSWORD].getParent()).setVisibility(View.GONE);
                 ((View) inputFields[FIELD_USER].getParent()).setVisibility(View.GONE);
+                ((View) inputFields[FIELD_VLESS_LINK].getParent()).setVisibility(View.GONE);
+            } else if (currentType == TYPE_VLESS) {
+                bottomCells[0].setVisibility(View.GONE);
+                bottomCells[1].setVisibility(View.GONE);
+                ((View) inputFields[FIELD_IP].getParent()).setVisibility(View.GONE);
+                ((View) inputFields[FIELD_PORT].getParent()).setVisibility(View.GONE);
+                ((View) inputFields[FIELD_SECRET].getParent()).setVisibility(View.GONE);
+                ((View) inputFields[FIELD_PASSWORD].getParent()).setVisibility(View.GONE);
+                ((View) inputFields[FIELD_USER].getParent()).setVisibility(View.GONE);
+                ((View) inputFields[FIELD_VLESS_LINK].getParent()).setVisibility(View.VISIBLE);
             }
-            typeCell[0].setChecked(currentType == 0, animated);
-            typeCell[1].setChecked(currentType == 1, animated);
+            typeCell[0].setChecked(currentType == TYPE_SOCKS5, animated);
+            typeCell[1].setChecked(currentType == TYPE_MTPROTO, animated);
+            typeCell[2].setChecked(currentType == TYPE_VLESS, animated);
         }
     }
 
