@@ -406,7 +406,15 @@ public class SharedConfig {
             }
         }
 
+        /** Returns true if this proxy is a VLESS proxy (vless:// URL stored in address). */
+        public boolean isVLESS() {
+            return address != null && address.startsWith("vless://");
+        }
+
         public String getLink() {
+            if (isVLESS()) {
+                return address;
+            }
             StringBuilder url = new StringBuilder(!TextUtils.isEmpty(secret) ? "https://t.me/proxy?" : "https://t.me/socks?");
             try {
                 url.append("server=").append(URLEncoder.encode(address, "UTF-8")).append("&").append("port=").append(port);
