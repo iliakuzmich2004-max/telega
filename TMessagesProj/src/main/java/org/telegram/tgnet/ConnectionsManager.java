@@ -942,6 +942,25 @@ public class ConnectionsManager extends BaseController {
             secret = "";
         }
 
+        // VLESS proxy: start Xray-core and route traffic through local SOCKS5
+        if (enabled && address.startsWith("vless://")) {
+            org.telegram.messenger.VLESSManager vlessManager = org.telegram.messenger.VLESSManager.getInstance();
+            int localPort = vlessManager.start(address);
+            if (localPort > 0) {
+                for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
+                    native_setProxySettings(a, "127.0.0.1", localPort, "", "", "");
+                    AccountInstance accountInstance = AccountInstance.getInstance(a);
+                    if (accountInstance.getUserConfig().isClientActivated()) {
+                        accountInstance.getMessagesController().checkPromoInfo(true);
+                    }
+                }
+            }
+            return;
+        }
+
+        // Stop Xray if switching away from VLESS
+        org.telegram.messenger.VLESSManager.getInstance().stop();
+
         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
             if (enabled && !TextUtils.isEmpty(address)) {
                 native_setProxySettings(a, address, port, username, password, secret);
